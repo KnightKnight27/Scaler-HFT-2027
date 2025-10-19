@@ -2,6 +2,13 @@
 #include <iostream>
 #include <iomanip>
 
+OrderBook::OrderBook()
+    : allocator_(&memory_pool_),
+      bids_(allocator_),
+      asks_(allocator_),
+      order_lookup_(allocator_)
+{}
+
 void OrderBook::add_order(const Order& order) {
     if (order_lookup_.count(order.order_id)) {
         return;
@@ -101,7 +108,7 @@ void OrderBook::print_book(size_t depth) const {
 
 void OrderBook::internal_add(const Order& order) {
     if (order.is_buy) {
-        auto [limit_it, inserted] = bids_.try_emplace(order.price);
+        auto [limit_it, inserted] = bids_.try_emplace(order.price, allocator_);
         Limit& limit = limit_it->second;
 
         limit.orders.push_back(order); 
@@ -110,7 +117,7 @@ void OrderBook::internal_add(const Order& order) {
         auto order_it = std::prev(limit.orders.end()); 
         order_lookup_[order.order_id] = {order_it, &limit};
     } else {
-        auto [limit_it, inserted] = asks_.try_emplace(order.price);
+        auto [limit_it, inserted] = asks_.try_emplace(order.price, allocator_);
         Limit& limit = limit_it->second;
 
         limit.orders.push_back(order);

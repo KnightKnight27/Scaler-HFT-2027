@@ -10,30 +10,31 @@
 #include <list>
 #include <unordered_map>
 #include <functional>
+#include <memory_resource>
 
-using OrderList = std::list<Order>;
+using PmrAllocator = std::pmr::polymorphic_allocator<std::byte>;
+using OrderList = std::pmr::list<Order>;
 
 struct Limit {
     uint64_t total_quantity;
     OrderList orders;
 
-    Limit() : total_quantity(0) {}
+    Limit(PmrAllocator alloc) : total_quantity(0), orders(alloc) {}
 };
 
-using BidMap = std::map<double, Limit, std::greater<double>>;
-using AskMap = std::map<double, Limit, std::less<double>>;
+using BidMap = std::pmr::map<double, Limit, std::greater<double>>;
+using AskMap = std::pmr::map<double, Limit, std::less<double>>;
 
 struct OrderLocation {
     OrderList::iterator it;
     Limit* parent_limit;
 };
 
-using OrderLookupMap = std::unordered_map<uint64_t, OrderLocation>;
+using OrderLookupMap = std::pmr::unordered_map<uint64_t, OrderLocation>;
 
 class OrderBook {
 public:
-    OrderBook() = default;
-
+    OrderBook();
     void add_order(const Order& order);
     bool cancel_order(uint64_t order_id);
     bool amend_order(uint64_t order_id, double new_price, uint64_t new_quantity);
@@ -41,6 +42,9 @@ public:
     void print_book(size_t depth = 10) const;
 
 private:
+    std::pmr::unsynchronized_pool_resource memory_pool_;
+    PmrAllocator allocator_;
+
     BidMap bids_;
     AskMap asks_;
     OrderLookupMap order_lookup_;
