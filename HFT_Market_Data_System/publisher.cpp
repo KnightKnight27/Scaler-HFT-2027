@@ -3,12 +3,18 @@
 #include <chrono>
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <unistd.h>
 #include <sys/mman.h>
 #include <fcntl.h>
 #include <cstring>
 #include <random>
 #include <vector>
+#include <atomic>
+#ifdef __linux__
+#include <pthread.h>
+#include <sched.h>
+#endif
 
 struct Data {
     char symbol[16];
@@ -19,8 +25,8 @@ struct Data {
 };
 
 struct Buffer {
-    int write_pos;
-    int read_pos;
+    std::atomic<int> write_pos;
+    std::atomic<int> read_pos;
     Data data[1000];
 };
 
@@ -33,9 +39,16 @@ private:
 
 public:
     Publisher() {
-        seq = 0;
-        setup_memory();
-        setup_server();
+    seq = 0;
+    setup_memory();
+    setup_server();
+#ifdef __linux__
+    // pin process to cpu 0 if possible (best-effort)
+    cpu_set_t cpuset;
+    CPU_ZERO(&cpuset);
+    CPU_SET(0, &cpuset);
+    sched_setaffinity(0, sizeof(cpuset), &cpuset);
+#endif
     }
     
     void run() {
@@ -69,8 +82,8 @@ private:
         int fd = shm_open("/data", O_CREAT | O_RDWR, 0666);
         ftruncate(fd, sizeof(Buffer));
         buffer = (Buffer*)mmap(0, sizeof(Buffer), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-        buffer->write_pos = 0;
-        buffer->read_pos = 0;
+        buffer->write_pos.store(0, std::memory_order_relaxed);
+        buffer->read_pos.store(0, std::memory_order_relaxed);
     }
     
     void setup_server() {
@@ -93,12 +106,13 @@ private:
     }
     
     void write_to_buffer(const Data& d) {
-        int pos = buffer->write_pos;
+        int pos = buffer->write_pos.load(std::memory_order_relaxed);
         int next = (pos + 1) % 1000;
-        
-        if (next != buffer->read_pos) {
+
+        int read_pos = buffer->read_pos.load(std::memory_order_acquire);
+        if (next != read_pos) {
             buffer->data[pos] = d;
-            buffer->write_pos = next;
+            buffer->write_pos.store(next, std::memory_order_release);
         }
     }
     
@@ -131,6 +145,12 @@ private:
                 if (FD_ISSET(server_fd, &fds)) {
                     int client = accept(server_fd, NULL, NULL);
                     if (client >= 0) {
+                        // disable Nagle on client socket for lower latency
+                        int flag = 1;
+                        setsockopt(client, IPPROTO_TCP, TCP_NODELAY, (char*)&flag, sizeof(flag));
+                        // make client socket non-blocking (best-effort)
+                        fcntl(client, F_SETFL, O_NONBLOCK);
+
                         clients.push_back(client);
                         std::cout << "Client connected" << std::endl;
                     }
