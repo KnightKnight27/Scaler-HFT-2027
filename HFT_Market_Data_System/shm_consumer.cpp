@@ -14,8 +14,8 @@ struct Data {
 };
 
 struct Buffer {
-    int write_pos;
-    int read_pos;
+    std::atomic<int> write_pos;
+    std::atomic<int> read_pos;
     Data data[1000];
 };
 
@@ -33,11 +33,11 @@ public:
     void run() {
         std::cout << "SHM consumer started" << std::endl;
         
-        int last_pos = buffer->read_pos;
+        int last_pos = buffer->read_pos.load(std::memory_order_relaxed);
         uint64_t count = 0;
         
         while (true) {
-            int write_pos = buffer->write_pos;
+            int write_pos = buffer->write_pos.load(std::memory_order_acquire);
             
             while (last_pos != write_pos) {
                 Data d = buffer->data[last_pos];
@@ -54,7 +54,8 @@ public:
                 printf("[SHM] %s %.2f/%.2f seq=%u lat=%lluns\n", 
                        d.symbol, d.bid, d.ask, d.seq, latency);
             }
-            
+            // update read position
+            buffer->read_pos.store(last_pos, std::memory_order_release);
             std::this_thread::sleep_for(std::chrono::microseconds(100));
         }
     }
