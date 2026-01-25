@@ -1,0 +1,26 @@
+# Build and binary outputs
+/build/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+*.a
+*.o
+*.so
+*.exe
+*.out
+
+# Editor/OS files
+.DS_Store
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# Logs and runtime
+logs/
+*.log
+
+# vcpkg build artifacts
+/vcpkg_installed/
