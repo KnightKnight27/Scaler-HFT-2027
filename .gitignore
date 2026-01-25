@@ -1,0 +1,49 @@
+# Build directories
+build/
+cmake-build-*/
+out/
+
+# Compiled objects
+*.o
+*.a
+*.so
+*.dylib
+
+# Executables (market_data_system)
+market_data_system/build/
+market_data_system/publisher
+market_data_system/consumer_shm
+market_data_system/consumer_tcp
+
+# CMake generated files
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+compile_commands.json
+*.cmake
+!CMakeLists.txt
+
+# IDE and editor
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+*.xcodeproj/
+*.xcworkspace/
+
+# Shared memory artifacts (debug)
+/dev/shm/hft_*
+
+# Logs
+*.log
+
+# Dependencies (if using vcpkg/conan)
+vcpkg_installed/
+conan/
+
+# Test artifacts
+Testing/
+CTestTestfile.cmake
