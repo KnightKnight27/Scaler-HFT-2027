@@ -1,0 +1,55 @@
+# Build directories
+build/
+cmake-build-*/
+out/
+bin/
+lib/
+
+# CMake generated files
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.cmake
+!CMakeLists.txt
+
+# Compiled files
+*.o
+*.o.d
+*.a
+*.so
+*.dylib
+*.exe
+*.out
+a.out
+
+# CMake internal files
+*.make
+*.txt
+!CMakeLists.txt
+!README.txt
+*.ts
+*.bin
+*.yaml
+*.json
+!tasks.json
+!package.json
+
+# IDE files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Shared memory files (runtime)
+/dev/shm/market_data_shm
+
+# Debug files
+*.dSYM/
+*.log
+
+# Temporary files
+*.tmp
+*.temp
