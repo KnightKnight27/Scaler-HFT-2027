@@ -1,0 +1,10 @@
+// FlatBuffers schema for MarketMessage
+
+table MarketMessage {
+  instrument: string;
+  bid: double;
+  ask: double;
+  timestamp_ns: ulong;
+}
+
+root_type MarketMessage;
