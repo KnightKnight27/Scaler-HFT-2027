@@ -1,0 +1,10 @@
+namespace market;
+
+table Quote {
+  instrument:string;
+  bid:float;
+  ask:float;
+  timestamp_ns:ulong;
+}
+
+root_type Quote;

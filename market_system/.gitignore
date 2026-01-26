@@ -1,0 +1,13 @@
+# Build artifacts
+/build/
+
+# Editor files
+/.vscode/
+*.swp
+*.swo
+
+# Logs
+/home/user/tmp_*.log
+
+# OS
+.DS_Store
