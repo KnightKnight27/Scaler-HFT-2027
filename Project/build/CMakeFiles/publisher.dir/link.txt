@@ -1,0 +1,1 @@
+/usr/bin/c++ CMakeFiles/publisher.dir/publisher.cpp.o -o publisher  /usr/lib/x86_64-linux-gnu/libboost_system.so.1.74.0 /usr/lib/x86_64-linux-gnu/libfmt.so.8.1.1 -Wl,--as-needed 

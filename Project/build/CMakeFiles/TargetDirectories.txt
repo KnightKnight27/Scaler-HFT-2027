@@ -1,0 +1,5 @@
+/home/shivam/High-Performance-C++-Scaler/Project/build/CMakeFiles/publisher.dir
+/home/shivam/High-Performance-C++-Scaler/Project/build/CMakeFiles/consumer_shm.dir
+/home/shivam/High-Performance-C++-Scaler/Project/build/CMakeFiles/consumer_tcp.dir
+/home/shivam/High-Performance-C++-Scaler/Project/build/CMakeFiles/edit_cache.dir
+/home/shivam/High-Performance-C++-Scaler/Project/build/CMakeFiles/rebuild_cache.dir
