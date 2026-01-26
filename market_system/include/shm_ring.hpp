@@ -1,56 +1,64 @@
 #pragma once
-
+// Lock-free SPSC ring buffer over mmap shared memory
 #include <atomic>
 #include <cstdint>
 #include <cstddef>
+#include <cstring>
 #include <string>
-#include <cassert>
 
 namespace market_system {
 
-// Must be power of two
-static constexpr size_t DEFAULT_CAPACITY = 1 << 16;
+static constexpr size_t CACHE_LINE_SIZE = 64;  // x86_64 cache line
+static constexpr size_t DEFAULT_CAPACITY = 1 << 16;  // 65536 slots
+static constexpr size_t INSTRUMENT_LEN = 16;
 
-// ===== SHM MESSAGE =====
-// Keep this SMALL — this is the hot path
-struct alignas(64) Quote {
-  uint64_t send_tsc;   // producer timestamp (cycles)
-  float bid;
-  float ask;
+// Market quote (32 bytes, half cache line)
+struct alignas(32) Quote {
+    uint64_t send_tsc;
+    float bid;
+    float ask;
+    char instrument[INSTRUMENT_LEN];
+
+    template<size_t N>
+    void set_instrument(const char (&sym)[N]) {
+        static_assert(N <= INSTRUMENT_LEN, "Instrument too long");
+        std::memcpy(instrument, sym, N);
+    }
 };
 
-// ===== SHM RING HEADER =====
-struct alignas(64) RingHeader {
-  uint64_t magic;
-  uint32_t version;
-  uint32_t reserved;
-  std::atomic<uint64_t> write_idx;
-  char pad1[64];
-  std::atomic<uint64_t> read_idx;
-  char pad2[64];
-  uint64_t capacity;
+// Ring header with cache-line padding to prevent false sharing
+struct alignas(CACHE_LINE_SIZE) RingHeader {
+    uint64_t magic;
+    uint64_t capacity;
+    char pad1[CACHE_LINE_SIZE - 16];
+    alignas(CACHE_LINE_SIZE) std::atomic<uint64_t> write_idx;
+    char pad2[CACHE_LINE_SIZE - sizeof(std::atomic<uint64_t>)];
+    alignas(CACHE_LINE_SIZE) std::atomic<uint64_t> read_idx;
+    char pad3[CACHE_LINE_SIZE - sizeof(std::atomic<uint64_t>)];
 };
 
-// ===== SPSC SHM RING =====
+// SPSC ring using mmap shared memory
 class SHMRing {
 public:
-  SHMRing(const std::string& name, size_t capacity = DEFAULT_CAPACITY);
-  ~SHMRing();
+    explicit SHMRing(const std::string& name, size_t capacity = DEFAULT_CAPACITY);
+    ~SHMRing();
 
-  // Producer
-  bool push(const Quote& q);
+    SHMRing(const SHMRing&) = delete;
+    SHMRing& operator=(const SHMRing&) = delete;
 
-  // Consumer
-  bool pop(Quote& out);
+    bool push(const Quote& q);
+    bool pop(Quote& out);
+    size_t capacity() const { return capacity_; }
 
 private:
-  std::string shm_name_;
-  size_t capacity_;
-  char* base_{nullptr};
-  RingHeader* header_{nullptr};
-  Quote* buffer_{nullptr};
-  int fd_{-1};
-  size_t total_size_{0};
+    std::string shm_name_;
+    size_t capacity_;
+    size_t mask_;
+    int fd_ = -1;
+    void* base_ = nullptr;
+    size_t total_size_ = 0;
+    RingHeader* header_ = nullptr;
+    Quote* buffer_ = nullptr;
 };
 
-} // namespace market_system
+}

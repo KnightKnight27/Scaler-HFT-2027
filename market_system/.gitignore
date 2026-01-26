@@ -1,13 +1,18 @@
-# Build artifacts
-/build/
+# Build
+build/
+*.o
+*.a
+*.so
 
-# Editor files
-/.vscode/
+# Executables
+publisher
+tcp_consumer
+shm_consumer
+
+# IDE
+.vscode/
 *.swp
-*.swo
-
-# Logs
-/home/user/tmp_*.log
+*~
 
 # OS
 .DS_Store

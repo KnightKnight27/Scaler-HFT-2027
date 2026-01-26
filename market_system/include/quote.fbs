@@ -1,10 +1,11 @@
+// FlatBuffers schema for market quote (zero-copy serialization)
 namespace market;
 
 table Quote {
   instrument:string;
   bid:float;
   ask:float;
-  timestamp_ns:ulong;
+  send_tsc:ulong;  // RDTSC timestamp for latency measurement
 }
 
 root_type Quote;

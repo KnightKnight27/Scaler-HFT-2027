@@ -1,68 +1,166 @@
-# Scaler-HFT-2027: Low-Latency Market Data System
+# Low-Latency Market Data Publishing System
 
-## Overview
-This project implements a low-latency market data publishing and consumption system in modern C++ (C++17+), simulating a real-time exchange feed using both TCP (loopback) and Shared Memory (mmap, lock-free SPSC ring).
+A high-performance market data distribution system in C++17, demonstrating:
+- **TCP loopback** with FlatBuffers (zero-copy serialization)
+- **Shared Memory (mmap)** with lock-free SPSC ring buffer
+- **Nanosecond timestamps** using optimized clocks
 
-## Components
-- **Publisher**
-  - Generates dummy market data (instrument, bid, ask, nanosecond timestamp)
-  - Publishes data as JSON over TCP (loopback, port 9000)
-  - Publishes the same data as FlatBuffers into a lock-free SPSC ring in shared memory
-- **SHM Consumer**
-  - Reads from the shared memory ring buffer
-  - Logs every message: `[timestamp_ns] RELIANCE BID=xxxx.xx ASK=xxxx.xx`
-- **TCP Consumer**
-  - Connects to the publisher over TCP loopback
-  - Reads JSON messages
-  - Logs every message: `[timestamp_ns] RELIANCE BID=xxxx.xx ASK=xxxx.xx`
+## Architecture
 
-## Key Features
-- All logging uses `fmt` (no std::cout)
-- Nanosecond timestamps everywhere (TSC-based, calibrated)
-- Lock-free, cache-line-padded SPSC ring for SHM
-- No syscalls or heap allocations in hot path
-- TCP disables Nagle's algorithm for low latency
-- CPU affinity and NUMA support (optional, via env vars)
-
-## How to Build
-```sh
-cd market_system
-mkdir -p build && cd build
-cmake ..
-make -j
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    PUBLISHER (Process A)                    │
+│         Generates market data for instrument RELIANCE       │
+└──────────────────────┬──────────────────┬───────────────────┘
+                       │                  │
+          TCP (FlatBuffers)         mmap (binary)
+          127.0.0.1:9000           /dev/shm/market_data
+                       │                  │
+                       ▼                  ▼
+         ┌─────────────────┐    ┌─────────────────┐
+         │  TCP Consumer   │    │  SHM Consumer   │
+         │   (Process C)   │    │   (Process B)   │
+         └─────────────────┘    └─────────────────┘
 ```
 
-## How to Run
-In three separate terminals:
+## Log Output Format
 
-**1. Publisher:**
-```sh
+Both consumers log in the format specified by project requirements:
+```
+[12:34:56.123456789] RELIANCE BID=2850.25 ASK=2850.75
+```
+
+## Build
+
+```bash
 cd market_system
+mkdir -p build && cd build
+cmake .. -DCMAKE_BUILD_TYPE=Release
+make -j$(nproc)
+```
+
+## Run
+
+### Option 1: Quick Start (using launch script)
+```bash
+cd market_system
+./launch.sh
+```
+
+### Option 2: Manual Launch (3 terminals)
+
+**Terminal 1 - Publisher:**
+```bash
+rm -f /dev/shm/market_data
 ./build/publisher
 ```
 
-**2. SHM Consumer:**
-```sh
-cd market_system
+**Terminal 2 - SHM Consumer:**
+```bash
 ./build/shm_consumer
 ```
 
-**3. TCP Consumer:**
-```sh
-cd market_system
+**Terminal 3 - TCP Consumer:**
+```bash
 ./build/tcp_consumer
 ```
 
-## Assignment Compliance
-- [x] TCP loopback, JSON messages
-- [x] Shared memory SPSC ring, lock-free
-- [x] Nanosecond timestamps, optimized clock
-- [x] fmt logging, no std::cout
-- [x] No syscalls/allocations in hot path
-- [x] Cache-line alignment
-- [x] CPU affinity/NUMA (bonus)
+Press `Ctrl+C` to stop any process.
 
-## Notes
-- Only one TCP consumer is supported at a time (demo/assignment requirement)
-- All code is modern C++17, minimal dependencies
-- For any issues, check the logs for error messages
+## Performance Tuning
+
+### 1. Run the tuning script (requires root)
+```bash
+sudo ./tune.sh
+```
+
+This script:
+- Disables CPU frequency scaling (sets performance governor)
+- Increases network buffer sizes
+- Enables TCP low-latency mode
+- Disables ASLR for consistent memory layout
+
+### 2. CPU Affinity (Pin processes to specific cores)
+```bash
+# Pin publisher to CPU 0
+PUBLISHER_CPU=0 ./build/publisher
+
+# Pin SHM consumer to CPU 1  
+SHM_CONSUMER_CPU=1 ./build/shm_consumer
+
+# Pin TCP consumer to CPU 2
+TCP_CONSUMER_CPU=2 ./build/tcp_consumer
+```
+
+### 3. NUMA Optimization (multi-socket systems)
+```bash
+NUMA_NODE=0 PUBLISHER_CPU=0 ./build/publisher
+NUMA_NODE=0 SHM_CONSUMER_CPU=1 ./build/shm_consumer
+```
+
+### 4. Manual Kernel Tuning
+```bash
+# Increase network buffers
+sudo sysctl -w net.core.rmem_max=16777216
+sudo sysctl -w net.core.wmem_max=16777216
+sudo sysctl -w net.ipv4.tcp_rmem="4096 87380 16777216"
+sudo sysctl -w net.ipv4.tcp_wmem="4096 87380 16777216"
+
+# Enable TCP low latency
+sudo sysctl -w net.ipv4.tcp_low_latency=1
+
+# Disable CPU frequency scaling
+echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor
+```
+
+## Key Optimizations
+
+| Feature | Implementation |
+|---------|---------------|
+| **Serialization** | FlatBuffers (TCP) - zero-copy, no parsing overhead |
+| **Ring Buffer** | Lock-free SPSC with `std::atomic` acquire/release |
+| **Cache** | 64-byte alignment to prevent false sharing |
+| **TCP** | `TCP_NODELAY` (Nagle disabled), non-blocking I/O |
+| **Clock** | RDTSC (~20 cycles) for low-overhead timestamps |
+| **Affinity** | pthread CPU pinning, NUMA-aware allocation |
+| **Compiler** | `-O3 -march=native -flto` (Link-Time Optimization) |
+| **Logging** | `fmt` library (no std::cout) |
+
+## Files
+
+```
+market_system/
+├── CMakeLists.txt
+├── launch.sh              # Quick-start launcher
+├── tune.sh               # Performance tuning script
+├── include/
+│   ├── cycle_clock.hpp   # RDTSC-based timestamps
+│   ├── shm_ring.hpp      # Lock-free SPSC ring buffer
+│   ├── thread_affinity.hpp # CPU/NUMA pinning
+│   ├── quote.fbs         # FlatBuffers schema
+│   └── quote_generated.h # Generated FlatBuffers code
+└── src/
+    ├── cycle_clock.cpp   # Clock calibration
+    ├── shm_ring.cpp      # mmap implementation
+    ├── publisher.cpp     # Process A: data generator
+    ├── shm_consumer.cpp  # Process B: SHM reader
+    └── tcp_consumer.cpp  # Process C: TCP reader
+```
+
+## Requirements
+
+- C++17 compiler (GCC 7+ / Clang 6+)
+- CMake 3.14+
+- Boost (Asio)
+- fmt library
+- FlatBuffers
+- Linux (for mmap/shm_open, RDTSC)
+
+## Expected Performance
+
+| Path | Typical Latency |
+|------|-----------------|
+| **SHM** | ~200-500 ns (p50) |
+| **TCP** | ~5-15 μs (p50) |
+
+*Results vary based on hardware, kernel config, and CPU load.*

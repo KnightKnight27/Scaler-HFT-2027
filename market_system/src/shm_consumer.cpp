@@ -1,53 +1,66 @@
-#include "shm_ring.hpp"
-#include "cycle_clock.hpp"
-#include "thread_affinity.hpp"
+// SHM Consumer - Lock-free SPSC ring buffer reader
 #include <fmt/core.h>
-#include <chrono>
-#include <thread>
-#include <vector>
-#include <algorithm>
-#include <signal.h>
+#include <csignal>
+#include <ctime>
+#include "cycle_clock.hpp"
+#include "shm_ring.hpp"
+#include "thread_affinity.hpp"
 
 using namespace market_system;
 
-static volatile bool stop = false;
-static void handle(int) { stop = true; }
+static volatile bool g_running = true;
+static void sig_handler(int) { g_running = false; }
+
+inline void cpu_pause() {
+#if defined(__x86_64__)
+    __builtin_ia32_pause();
+#endif
+}
+
+// RDTSC-based timestamp with cached localtime (1 syscall/sec)
+struct FastClock {
+    std::tm cached_tm{};
+    uint64_t cached_sec{0};
+    void format_time(uint64_t ns, int& h, int& m, int& s, uint64_t& ns_part) {
+        uint64_t sec = ns / 1'000'000'000ULL;
+        ns_part = ns % 1'000'000'000ULL;
+        if (sec != cached_sec) {
+            cached_sec = sec;
+            cached_tm = *std::localtime(reinterpret_cast<std::time_t*>(&sec));
+        }
+        h = cached_tm.tm_hour;
+        m = cached_tm.tm_min;
+        s = cached_tm.tm_sec;
+    }
+};
 
 int main() {
-  signal(SIGINT, handle);
+    signal(SIGINT, sig_handler);
+    signal(SIGTERM, sig_handler);
 
-  if (const char* cpu_env = getenv("SHM_CONSUMER_CPU")) {
-    pin_thread_to_cpu(atoi(cpu_env));
-  }
-  if (const char* numa_env = getenv("PREFERRED_NUMA_NODE")) {
-    set_preferred_numa_node(atoi(numa_env));
-  }
+    apply_affinity_from_env("SHM_CONSUMER_CPU", "NUMA_NODE");
+    if (!getenv("SHM_CONSUMER_CPU")) pin_to_cpu(2);
 
-  global_cycle_clock().start();
-  SHMRing ring("market_shm", 1 << 16);
+    global_cycle_clock().start();
+    SHMRing ring("market_data", 1 << 16);
+    fmt::print("[SHM] Connected to ring buffer\n");
 
-  std::vector<uint64_t> samples;
-  samples.reserve(200000);
+    FastClock clock;
 
-  while (!stop) {
-    Quote q;
-    if (ring.pop(q)) {
-      uint64_t recv_tsc = CycleClock::rdtsc();
-      if (recv_tsc > q.send_tsc) {
-        samples.push_back(recv_tsc - q.send_tsc);
-      }
-      // Log every message with nanosecond timestamp
-      // Instrument is always RELIANCE in this assignment
-      uint64_t ts_ns = global_cycle_clock().cycles_to_ns(q.send_tsc);
-      fmt::print("[{}] RELIANCE BID={:.2f} ASK={:.2f}\n", ts_ns, q.bid, q.ask);
-    } else {
-#if defined(__x86_64__)
-      __builtin_ia32_pause();
-#else
-      ; // fallback: do nothing
-#endif
+    while (g_running) {
+        Quote q;
+        if (ring.pop(q)) {
+            uint64_t now_ns = global_cycle_clock().now_ns();
+            int h, m, s;
+            uint64_t ns_part;
+            clock.format_time(now_ns, h, m, s, ns_part);
+            fmt::print("[{:02d}:{:02d}:{:02d}.{:09d}] {} BID={:.2f} ASK={:.2f}\n",
+                h, m, s, ns_part, q.instrument, q.bid, q.ask);
+        } else {
+            cpu_pause();
+        }
     }
-  }
 
-  // Benchmark/statistics summary removed as requested.
+    global_cycle_clock().stop();
+    return 0;
 }

@@ -1,88 +1,189 @@
 #!/usr/bin/env bash
-# Simple launcher for market_system: build, start, stop, status
+#
+# Launch script for Market Data System
+# Usage: ./launch.sh [build|start|stop|status|restart|clean|benchmark]
+#
+
+set -e
+
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD_DIR="$ROOT_DIR/build"
-LOG_DIR="/home/user"
-PIDS_FILE="$ROOT_DIR/pids.txt"
+LOG_DIR="$ROOT_DIR/logs"
+PIDS_FILE="$ROOT_DIR/.pids"
+SHM_NAME="/market_data"
+
+# Colors for output
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m' # No Color
+
+log_info() { echo -e "${GREEN}[INFO]${NC} $1"; }
+log_warn() { echo -e "${YELLOW}[WARN]${NC} $1"; }
+log_error() { echo -e "${RED}[ERROR]${NC} $1"; }
+
+build() {
+    log_info "Building market_system..."
+    mkdir -p "$BUILD_DIR"
+    cd "$BUILD_DIR"
+    cmake .. -DCMAKE_BUILD_TYPE=Release
+    make -j$(nproc)
+    cd "$ROOT_DIR"
+    log_info "Build complete!"
+}
+
+clean_shm() {
+    # Remove shared memory segment if it exists
+    if [ -f "/dev/shm/market_data" ]; then
+        rm -f /dev/shm/market_data
+        log_info "Cleaned up shared memory segment"
+    fi
+}
 
 start() {
-  echo "Starting market_system (build -> run)"
-  mkdir -p "$BUILD_DIR"
-  pushd "$BUILD_DIR" >/dev/null
-  cmake .. >/dev/null || { echo "cmake failed"; popd >/dev/null; return 1; }
-  make -j >/dev/null || { echo "make failed"; popd >/dev/null; return 1; }
-  popd >/dev/null
-  # Optionally apply kernel/network tunings before starting (opt-in)
-  if [ "${APPLY_TUNES:-0}" = "1" ]; then
-    echo "APPLY_TUNES=1: applying recommended kernel tunings (may require sudo)"
-    if [ "$(id -u)" -eq 0 ]; then
-      bash "$ROOT_DIR/tune.sh" apply || echo "tune.sh failed"
-    else
-      sudo bash "$ROOT_DIR/tune.sh" apply || echo "sudo tune.sh failed or was cancelled"
+    log_info "Starting Market Data System..."
+    
+    # Build if needed
+    if [ ! -f "$BUILD_DIR/publisher" ]; then
+        build
     fi
-  fi
 
-  # stop any previous run
-  stop >/dev/null 2>&1 || true
+    # Stop any existing processes
+    stop 2>/dev/null || true
 
-  # export default CPU pin envs and start publisher pinned to CPU 0
-  export PUBLISHER_CPU=${PUBLISHER_CPU:-0}
-  export TCP_CONSUMER_CPU=${TCP_CONSUMER_CPU:-1}
-  export SHM_CONSUMER_CPU=${SHM_CONSUMER_CPU:-2}
-  export PREFERRED_NUMA_NODE=${PREFERRED_NUMA_NODE:-}
+    # Clean up old shared memory
+    clean_shm
 
-  echo "Starting publisher..."
-  taskset -c ${PUBLISHER_CPU} "$BUILD_DIR/publisher" > "$LOG_DIR/tmp_publisher.log" 2>&1 &
-  pub_pid=$!
-  echo $pub_pid > "$PIDS_FILE"
+    # Create logs directory
+    mkdir -p "$LOG_DIR"
 
-  sleep 0.1
+    # Start publisher
+    log_info "Starting publisher..."
+    "$BUILD_DIR/publisher" > "$LOG_DIR/publisher.log" 2>&1 &
+    echo $! > "$PIDS_FILE"
+    sleep 0.5
 
-  # start tcp consumer pinned to CPU 1
-  echo "Starting tcp_consumer..."
-  taskset -c ${TCP_CONSUMER_CPU} "$BUILD_DIR/tcp_consumer" > "$LOG_DIR/tmp_tcp_consumer.log" 2>&1 &
-  echo $! >> "$PIDS_FILE"
+    # Start TCP consumer
+    log_info "Starting TCP consumer..."
+    "$BUILD_DIR/tcp_consumer" > "$LOG_DIR/tcp_consumer.log" 2>&1 &
+    echo $! >> "$PIDS_FILE"
 
-  # start shm consumer pinned to CPU 2
-  echo "Starting shm_consumer..."
-  taskset -c ${SHM_CONSUMER_CPU} "$BUILD_DIR/shm_consumer" > "$LOG_DIR/tmp_shm_consumer.log" 2>&1 &
-  echo $! >> "$PIDS_FILE"
+    # Start SHM consumer
+    log_info "Starting SHM consumer..."
+    "$BUILD_DIR/shm_consumer" > "$LOG_DIR/shm_consumer.log" 2>&1 &
+    echo $! >> "$PIDS_FILE"
 
-  echo "Launched. Logs: $LOG_DIR/tmp_publisher.log, $LOG_DIR/tmp_tcp_consumer.log, $LOG_DIR/tmp_shm_consumer.log"
+    log_info "All processes started!"
+    log_info "Logs: $LOG_DIR/"
+    echo ""
+    log_info "To view logs in real-time:"
+    echo "  tail -f $LOG_DIR/publisher.log"
+    echo "  tail -f $LOG_DIR/tcp_consumer.log"
+    echo "  tail -f $LOG_DIR/shm_consumer.log"
 }
 
 stop() {
-  if [ -f "$PIDS_FILE" ]; then
-    echo "Stopping processes listed in $PIDS_FILE"
-    while read -r pid; do
-      if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-        kill "$pid" 2>/dev/null || true
-        sleep 0.05
-        kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null || true
-      fi
-    done < "$PIDS_FILE"
-    rm -f "$PIDS_FILE"
-  else
-    # try pkill by executable name as fallback
-    pkill -f publisher || true
-    pkill -f tcp_consumer || true
-    pkill -f shm_consumer || true
-  fi
+    log_info "Stopping Market Data System..."
+    
+    if [ -f "$PIDS_FILE" ]; then
+        while read -r pid; do
+            if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+                kill "$pid" 2>/dev/null || true
+                sleep 0.1
+                # Force kill if still running
+                kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null || true
+            fi
+        done < "$PIDS_FILE"
+        rm -f "$PIDS_FILE"
+    fi
+
+    # Also try pkill as fallback
+    pkill -f "build/publisher" 2>/dev/null || true
+    pkill -f "build/tcp_consumer" 2>/dev/null || true
+    pkill -f "build/shm_consumer" 2>/dev/null || true
+
+    log_info "All processes stopped"
 }
 
 status() {
-  echo "PIDs file:" "$PIDS_FILE"
-  if [ -f "$PIDS_FILE" ]; then
-    nl -ba "$PIDS_FILE" || true
-  else
-    echo "No pids file. Processes may still be running. Use 'ps aux | grep publisher' to check."
-  fi
+    echo "=== Market Data System Status ==="
+    echo ""
+    
+    if [ -f "$PIDS_FILE" ]; then
+        echo "Process IDs:"
+        cat "$PIDS_FILE"
+        echo ""
+        
+        echo "Running processes:"
+        while read -r pid; do
+            if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+                ps -p "$pid" -o pid,comm,etime,rss
+            fi
+        done < "$PIDS_FILE"
+    else
+        log_warn "No PID file found. System may not be running."
+    fi
 }
 
-case "$1" in
-  start) start ;;
-  stop) stop ;;
-  status) status ;;
-  restart) stop; start ;;
-  *) echo "Usage: $0 {start|stop|status|restart}"; exit 2 ;;
+benchmark() {
+    log_info "Running benchmark..."
+    
+    # Build if needed
+    if [ ! -f "$BUILD_DIR/benchmark" ]; then
+        build
+    fi
+
+    # Make sure publisher is running
+    if ! pgrep -f "build/publisher" > /dev/null; then
+        log_warn "Publisher not running. Starting it..."
+        mkdir -p "$LOG_DIR"
+        "$BUILD_DIR/publisher" > "$LOG_DIR/publisher.log" 2>&1 &
+        sleep 1
+    fi
+
+    # Run benchmark
+    "$BUILD_DIR/benchmark" ${1:-5}
+}
+
+case "${1:-help}" in
+    build)
+        build
+        ;;
+    start)
+        start
+        ;;
+    stop)
+        stop
+        ;;
+    restart)
+        stop
+        sleep 1
+        start
+        ;;
+    status)
+        status
+        ;;
+    clean)
+        stop
+        clean_shm
+        rm -rf "$BUILD_DIR"
+        rm -rf "$LOG_DIR"
+        log_info "Cleaned build and logs"
+        ;;
+    benchmark)
+        benchmark $2
+        ;;
+    *)
+        echo "Usage: $0 {build|start|stop|restart|status|clean|benchmark [duration]}"
+        echo ""
+        echo "Commands:"
+        echo "  build      - Build the project"
+        echo "  start      - Start all processes (publisher, tcp_consumer, shm_consumer)"
+        echo "  stop       - Stop all processes"
+        echo "  restart    - Restart all processes"
+        echo "  status     - Show status of running processes"
+        echo "  clean      - Stop processes and remove build/logs"
+        echo "  benchmark  - Run latency benchmark (default 5 seconds)"
+        exit 1
+        ;;
 esac

@@ -1,30 +1,67 @@
 #!/usr/bin/env bash
-# Optional local tuning helper. Requires sudo for sysctl changes.
-# This script only prints commands; run with sudo to apply.
+#
+# System tuning script for low-latency market data system
+# Run with: sudo ./tune.sh apply
+#
 
-echo "Recommended sysctl settings for low-latency testing (dry-run)."
-echo
-echo "To apply: sudo ./tune.sh apply"
-echo
-if [ "${1:-}" = "apply" ]; then
-  echo "Applying tunings (requires sudo)"
-  sudo sysctl -w net.core.somaxconn=1024
-  sudo sysctl -w net.core.netdev_max_backlog=5000
-  sudo sysctl -w net.ipv4.tcp_max_syn_backlog=1024
-  sudo sysctl -w net.ipv4.tcp_tw_reuse=1
-  sudo sysctl -w net.ipv4.tcp_fastopen=3
-  sudo sysctl -w net.ipv4.tcp_low_latency=1 2>/dev/null || true
-  exit 0
-fi
+echo "=============================================="
+echo "  Low-Latency System Tuning Script"
+echo "=============================================="
+echo ""
 
-echo "Suggested commands (dry-run):"
-echo "sudo sysctl -w net.core.somaxconn=1024"
-echo "sudo sysctl -w net.core.netdev_max_backlog=5000"
-echo "sudo sysctl -w net.ipv4.tcp_max_syn_backlog=1024"
-echo "sudo sysctl -w net.ipv4.tcp_tw_reuse=1"
-echo "sudo sysctl -w net.ipv4.tcp_fastopen=3"
-echo "(optional) sudo sysctl -w net.ipv4.tcp_low_latency=1"
+show_help() {
+    echo "Usage: $0 [show|apply]"
+    echo ""
+    echo "Commands:"
+    echo "  show   - Display recommended tunings (default)"
+    echo "  apply  - Apply all tunings (requires sudo)"
+    echo ""
+}
 
-echo
-echo "You can also run the launcher pinned to cores, e.g. set PUBLISHER_CPU=0 before starting:"
-echo "PUBLISHER_CPU=0 ./launch.sh start"
+show_tunings() {
+    echo "Recommended TCP/Network tunings:"
+    echo "  net.core.somaxconn=1024              # Increase listen backlog"
+    echo "  net.core.netdev_max_backlog=5000     # Increase NIC backlog"
+    echo "  net.ipv4.tcp_max_syn_backlog=1024    # Increase SYN backlog"
+    echo "  net.ipv4.tcp_tw_reuse=1              # Reuse TIME_WAIT sockets"
+    echo "  net.ipv4.tcp_fastopen=3              # Enable TCP Fast Open"
+    echo "  net.ipv4.tcp_low_latency=1           # Optimize for latency"
+    echo ""
+    echo "NOTE: TCP_NODELAY is set in the application code"
+    echo ""
+    echo "To apply: sudo $0 apply"
+}
+
+apply_tunings() {
+    if [ "$(id -u)" -ne 0 ]; then
+        echo "ERROR: This script must be run with sudo"
+        exit 1
+    fi
+    
+    echo "Applying TCP/Network tunings..."
+    
+    sysctl -w net.core.somaxconn=1024
+    sysctl -w net.core.netdev_max_backlog=5000
+    sysctl -w net.ipv4.tcp_max_syn_backlog=1024
+    sysctl -w net.ipv4.tcp_tw_reuse=1
+    sysctl -w net.ipv4.tcp_fastopen=3
+    sysctl -w net.ipv4.tcp_low_latency=1 2>/dev/null || echo "tcp_low_latency not available"
+    
+    echo ""
+    echo "Tunings applied successfully!"
+    echo ""
+    echo "Note: These settings are temporary and will reset on reboot."
+    echo "To make permanent, add to /etc/sysctl.conf"
+}
+
+case "${1:-show}" in
+    show)
+        show_tunings
+        ;;
+    apply)
+        apply_tunings
+        ;;
+    *)
+        show_help
+        ;;
+esac
