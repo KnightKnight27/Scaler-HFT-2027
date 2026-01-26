@@ -1,0 +1,1 @@
+/usr/bin/c++ CMakeFiles/consumer_shm.dir/consumer_shm.cpp.o -o consumer_shm  /usr/lib/x86_64-linux-gnu/libfmt.so.8.1.1 -Wl,--as-needed 
