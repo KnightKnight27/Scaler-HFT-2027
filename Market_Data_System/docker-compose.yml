@@ -1,0 +1,49 @@
+services:
+  publisher:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mds_publisher
+    command: ./publisher
+    ports:
+      - "9000:9000"
+    ipc: host
+    volumes:
+      - shm_data:/dev/shm
+    networks:
+      - mds_network
+    restart: unless-stopped
+
+  shm_consumer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mds_shm_consumer
+    command: ./shm_consumer
+    ipc: host
+    volumes:
+      - shm_data:/dev/shm
+    depends_on:
+      - publisher
+    networks:
+      - mds_network
+    restart: unless-stopped
+
+  tcp_consumer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mds_tcp_consumer
+    command: ./tcp_consumer
+    depends_on:
+      - publisher
+    networks:
+      - mds_network
+    restart: unless-stopped
+
+networks:
+  mds_network:
+    driver: bridge
+
+volumes:
+  shm_data:
