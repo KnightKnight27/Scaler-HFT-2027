@@ -54,7 +54,7 @@ int main() {
             int h, m, s;
             uint64_t ns_part;
             clock.format_time(now_ns, h, m, s, ns_part);
-            fmt::print("[{:02d}:{:02d}:{:02d}.{:09d}] {} BID={:.2f} ASK={:.2f}\n",
+            fmt::print("[SHM] [{:02d}:{:02d}:{:02d}.{:09d}] {} BID={:.2f} ASK={:.2f}\n",
                 h, m, s, ns_part, q.instrument, q.bid, q.ask);
         } else {
             cpu_pause();

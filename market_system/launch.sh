@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 #
 # Launch script for Market Data System
-# Usage: ./launch.sh [build|start|stop|status|restart|clean|benchmark]
+# Usage: ./launch.sh [build|start|stop|status|restart|clean]
 #
 
 set -e
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD_DIR="$ROOT_DIR/build"
-LOG_DIR="$ROOT_DIR/logs"
 PIDS_FILE="$ROOT_DIR/.pids"
 SHM_NAME="/market_data"
 
@@ -54,32 +53,23 @@ start() {
     # Clean up old shared memory
     clean_shm
 
-    # Create logs directory
-    mkdir -p "$LOG_DIR"
-
-    # Start publisher
+    # Start publisher (outputs to terminal)
     log_info "Starting publisher..."
-    "$BUILD_DIR/publisher" > "$LOG_DIR/publisher.log" 2>&1 &
+    "$BUILD_DIR/publisher" &
     echo $! > "$PIDS_FILE"
     sleep 0.5
 
     # Start TCP consumer
     log_info "Starting TCP consumer..."
-    "$BUILD_DIR/tcp_consumer" > "$LOG_DIR/tcp_consumer.log" 2>&1 &
+    "$BUILD_DIR/tcp_consumer" &
     echo $! >> "$PIDS_FILE"
 
     # Start SHM consumer
     log_info "Starting SHM consumer..."
-    "$BUILD_DIR/shm_consumer" > "$LOG_DIR/shm_consumer.log" 2>&1 &
+    "$BUILD_DIR/shm_consumer" &
     echo $! >> "$PIDS_FILE"
 
     log_info "All processes started!"
-    log_info "Logs: $LOG_DIR/"
-    echo ""
-    log_info "To view logs in real-time:"
-    echo "  tail -f $LOG_DIR/publisher.log"
-    echo "  tail -f $LOG_DIR/tcp_consumer.log"
-    echo "  tail -f $LOG_DIR/shm_consumer.log"
 }
 
 stop() {
@@ -125,26 +115,6 @@ status() {
     fi
 }
 
-benchmark() {
-    log_info "Running benchmark..."
-    
-    # Build if needed
-    if [ ! -f "$BUILD_DIR/benchmark" ]; then
-        build
-    fi
-
-    # Make sure publisher is running
-    if ! pgrep -f "build/publisher" > /dev/null; then
-        log_warn "Publisher not running. Starting it..."
-        mkdir -p "$LOG_DIR"
-        "$BUILD_DIR/publisher" > "$LOG_DIR/publisher.log" 2>&1 &
-        sleep 1
-    fi
-
-    # Run benchmark
-    "$BUILD_DIR/benchmark" ${1:-5}
-}
-
 case "${1:-help}" in
     build)
         build
@@ -167,14 +137,10 @@ case "${1:-help}" in
         stop
         clean_shm
         rm -rf "$BUILD_DIR"
-        rm -rf "$LOG_DIR"
-        log_info "Cleaned build and logs"
-        ;;
-    benchmark)
-        benchmark $2
+        log_info "Cleaned build directory"
         ;;
     *)
-        echo "Usage: $0 {build|start|stop|restart|status|clean|benchmark [duration]}"
+        echo "Usage: $0 {build|start|stop|restart|status|clean}"
         echo ""
         echo "Commands:"
         echo "  build      - Build the project"
@@ -182,8 +148,7 @@ case "${1:-help}" in
         echo "  stop       - Stop all processes"
         echo "  restart    - Restart all processes"
         echo "  status     - Show status of running processes"
-        echo "  clean      - Stop processes and remove build/logs"
-        echo "  benchmark  - Run latency benchmark (default 5 seconds)"
+        echo "  clean      - Stop processes and remove build"
         exit 1
         ;;
 esac
