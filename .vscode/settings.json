@@ -1,3 +1,4 @@
 {
-    "kiroAgent.configureMCP": "Disabled"
+    "kiroAgent.configureMCP": "Disabled",
+    "cmake.sourceDirectory": "C:/Users/ishan/OneDrive/Documents/3rd Year/HFT/Scaler-HFT-2027/market-data-system"
 }
