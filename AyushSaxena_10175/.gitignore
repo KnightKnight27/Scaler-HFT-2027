@@ -1,0 +1,42 @@
+# Build directories
+build/
+cmake-build-*/
+out/
+
+# CMake generated files
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.cmake
+!CMakeLists.txt
+
+# Compiled binaries
+publisher
+shm_consumer
+tcp_consumer
+*.o
+*.a
+*.so
+*.dylib
+*.exe
+*.out
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Shared memory objects (runtime, not source)
+/dev/shm/hft_market_data_shm
+
+# Editor backup files
+*.bak
+*.tmp
+
+# Debug files
+*.dSYM/
+*.pdb
