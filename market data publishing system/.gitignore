@@ -1,0 +1,17 @@
+# Build output
+build/
+cmake-build-*/
+
+# CMake generated files
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+
+# Compiled artifacts
+*.o
+*.exe
+*.out
+
+# OS junk
+.DS_Store
