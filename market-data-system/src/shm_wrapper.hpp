@@ -69,9 +69,9 @@ public:
             close(fd);
             throw std::system_error(errno, std::generic_category(), "mmap failed");
         }
-        close(fd); // Can close fd after mmap
+        close(fd);
         
-        // Zero out if creator (OS usually does this for new pages, but good to be explicit for re-runs without unlink)
+        // Zero out if creator
         if (create) {
              std::memset(ptr_, 0, size);
         }

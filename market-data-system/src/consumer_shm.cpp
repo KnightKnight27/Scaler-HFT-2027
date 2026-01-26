@@ -31,9 +31,7 @@ int main() {
             if (curr_read < curr_write) {
                 // Read data
                 const Message& msg = rb->buffer[curr_read % RING_BUFFER_SIZE];
-                
-                // We copy it out before advancing read_idx? Or just use it?
-                // Copy is safer in case we want to do heavy IO. 
+                 
                 Message m = msg;
 
                 // Advance read index
@@ -43,9 +41,6 @@ int main() {
                 fmt::print("[{}] {} BID={:.2f} ASK={:.2f}\n", 
                     m.timestamp_ns, m.instrument, m.bid, m.ask);
             } else {
-                // Spin-wait (low latency)
-                // Using built-in pause instruction if available could be better: _mm_pause();
-                // For portable C++, yield is okay.
                 std::this_thread::yield(); 
             }
         }

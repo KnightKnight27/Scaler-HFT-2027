@@ -9,8 +9,45 @@
 #include <vector>
 #include <memory>
 #include <atomic>
+#include <deque>
 
 using asio::ip::tcp;
+
+class ClientSession : public std::enable_shared_from_this<ClientSession> {
+public:
+    ClientSession(tcp::socket socket) : socket_(std::move(socket)) {}
+
+    void send(const std::string& msg) {
+        bool write_in_progress = !write_queue_.empty();
+        write_queue_.push_back(msg);
+        if (!write_in_progress) {
+            do_write();
+        }
+    }
+
+    tcp::socket& socket() { return socket_; }
+    bool is_open() { return socket_.is_open(); }
+
+private:
+    void do_write() {
+        auto self(shared_from_this());
+        asio::async_write(socket_, asio::buffer(write_queue_.front()),
+            [this, self](std::error_code ec, std::size_t /*length*/) {
+                if (!ec) {
+                    write_queue_.pop_front();
+                    if (!write_queue_.empty()) {
+                        do_write();
+                    }
+                } else {
+                    // Log error and close?
+                    // socket_.close(); // managed by main loop cleanup or destructor
+                }
+            });
+    }
+
+    tcp::socket socket_;
+    std::deque<std::string> write_queue_;
+};
 
 int main() {
     try {
@@ -28,14 +65,13 @@ int main() {
         asio::io_context io_context;
         tcp::acceptor acceptor(io_context, tcp::endpoint(tcp::v4(), 8080));
         
-        std::vector<std::shared_ptr<tcp::socket>> clients;
+        std::vector<std::shared_ptr<ClientSession>> clients;
         
         std::function<void()> do_accept = [&]() {
-            auto socket = std::make_shared<tcp::socket>(io_context);
-            acceptor.async_accept(*socket, [&](std::error_code ec) {
+            acceptor.async_accept([&](std::error_code ec, tcp::socket socket) {
                 if (!ec) {
-                    socket->set_option(tcp::no_delay(true)); // Disable Nagle
-                    clients.push_back(socket);
+                    socket.set_option(tcp::no_delay(true)); // Disable Nagle
+                    clients.push_back(std::make_shared<ClientSession>(std::move(socket)));
                     fmt::print("Client connected! Total clients: {}\n", clients.size());
                 }
                 do_accept();
@@ -69,8 +105,8 @@ int main() {
             j["instrument"] = msg.instrument;
             j["bid"] = msg.bid;
             j["ask"] = msg.ask;
-            j["timestamp_ns"] = msg.timestamp_ns; // Nanoseconds
-            std::string json_str = j.dump() + "\n"; // Newline delimited for stream parsing
+            j["timestamp_ns"] = msg.timestamp_ns; 
+            std::string json_str = j.dump() + "\n"; 
 
             // A. Push to Shared Memory
             size_t curr_write = rb->write_idx.load(std::memory_order_relaxed);
@@ -79,17 +115,14 @@ int main() {
             if (curr_write - curr_read < RING_BUFFER_SIZE) {
                 rb->buffer[curr_write % RING_BUFFER_SIZE] = msg;
                 rb->write_idx.store(curr_write + 1, std::memory_order_release);
-            } else {
-                 // Buffer full - optionally log or block. We iterate to keep fresh data flowing.
             }
 
             // B. Push to TCP Clients
             // We use post to execute safely in the IO thread
             asio::post(io_context, [json_str, &clients]() {
-                auto data = std::make_shared<std::string>(json_str);
                 for (auto it = clients.begin(); it != clients.end();) {
                     if ((*it)->is_open()) {
-                        asio::async_write(**it, asio::buffer(*data), [data](std::error_code, std::size_t){});
+                        (*it)->send(json_str);
                         ++it;
                     } else {
                         it = clients.erase(it);

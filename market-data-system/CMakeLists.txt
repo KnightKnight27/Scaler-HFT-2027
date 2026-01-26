@@ -20,7 +20,7 @@ message(STATUS "Fetching nlohmann_json...")
 FetchContent_Declare(
   json
   GIT_REPOSITORY https://github.com/nlohmann/json.git
-  GIT_TAG        9cca280a4d0ccf0c08f47a99aa17d1968e6539ae # v3.11.3
+  GIT_TAG        v3.11.3
 )
 FetchContent_MakeAvailable(json)
 
@@ -29,7 +29,7 @@ message(STATUS "Fetching asio...")
 FetchContent_Declare(
   asio
   GIT_REPOSITORY https://github.com/chriskohlhoff/asio.git
-  GIT_TAG        51239aa8a6669c5c9941324739668bd6b4a53ae6 # asio-1-29-0
+  GIT_TAG        asio-1-29-0
 )
 FetchContent_MakeAvailable(asio)
 
