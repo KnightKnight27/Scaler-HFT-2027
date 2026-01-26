@@ -1,0 +1,9 @@
+/home/harshit/Desktop/SystemAssignment/build/CMakeFiles/publisher.dir
+/home/harshit/Desktop/SystemAssignment/build/CMakeFiles/shm_consumer.dir
+/home/harshit/Desktop/SystemAssignment/build/CMakeFiles/tcp_consumer.dir
+/home/harshit/Desktop/SystemAssignment/build/CMakeFiles/edit_cache.dir
+/home/harshit/Desktop/SystemAssignment/build/CMakeFiles/rebuild_cache.dir
+/home/harshit/Desktop/SystemAssignment/build/CMakeFiles/list_install_components.dir
+/home/harshit/Desktop/SystemAssignment/build/CMakeFiles/install.dir
+/home/harshit/Desktop/SystemAssignment/build/CMakeFiles/install/local.dir
+/home/harshit/Desktop/SystemAssignment/build/CMakeFiles/install/strip.dir
