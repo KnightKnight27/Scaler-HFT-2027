@@ -1,0 +1,18 @@
+# Build
+build/
+*.o
+*.a
+*.so
+
+# Executables
+publisher
+tcp_consumer
+shm_consumer
+
+# IDE
+.vscode/
+*.swp
+*~
+
+# OS
+.DS_Store
