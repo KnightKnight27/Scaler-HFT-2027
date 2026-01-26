@@ -2,11 +2,13 @@
 // Reads market data from shared memory ring buffer
 
 #include <fmt/core.h>
+#ifdef __linux__
+#include <sched.h>
+#endif
 #include <sys/mman.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <chrono>
-#include <thread>
 #include <ctime>
 #include <iomanip>
 #include <sstream>
@@ -47,8 +49,22 @@ RingBuffer* connect_shared_memory() {
     return static_cast<RingBuffer*>(ptr);
 }
 
+// Pin thread to specific CPU core (Linux only)
+void set_cpu_affinity(int cpu_id) {
+#ifdef __linux__
+    cpu_set_t cpuset;
+    CPU_ZERO(&cpuset);
+    CPU_SET(cpu_id, &cpuset);
+    if (sched_setaffinity(0, sizeof(cpuset), &cpuset) == 0) {
+        fmt::print("[SHM Consumer] Pinned to CPU {}\n", cpu_id);
+    }
+#endif
+}
+
 int main() {
     fmt::print("=== Shared Memory Consumer (Process B) ===\n");
+
+    set_cpu_affinity(1);  // Pin to CPU 1 (different from publisher)
 
     // Connect to shared memory
     RingBuffer* ring_buffer = connect_shared_memory();
@@ -81,7 +97,7 @@ int main() {
             empty_count = 0;
         } else {
             empty_count++;
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            // Busy-wait: no sleep syscall for low latency
         }
     }
 

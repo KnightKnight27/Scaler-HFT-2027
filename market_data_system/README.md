@@ -38,5 +38,26 @@ Open 3 terminals:
 - Lock-free SPSC ring buffer with `std::atomic`
 - Cache-line aligned indices (`alignas(64)`)
 - TCP with Nagle disabled (`TCP_NODELAY`)
+- Non-blocking sockets with `poll()`
+- CPU affinity (Linux)
+- Busy-wait in SHM consumer (no syscall in hot path)
 - Nanosecond timestamps
 - fmt library for logging
+
+## Kernel Tuning (Linux)
+
+For optimal performance, apply these sysctl settings:
+
+```bash
+# Increase socket buffer sizes
+sudo sysctl -w net.core.rmem_max=26214400
+sudo sysctl -w net.core.wmem_max=26214400
+
+# Enable TCP low latency mode
+sudo sysctl -w net.ipv4.tcp_low_latency=1
+
+# Disable TCP timestamps (reduces packet overhead)
+sudo sysctl -w net.ipv4.tcp_timestamps=0
+```
+
+To make permanent, add to `/etc/sysctl.conf`.

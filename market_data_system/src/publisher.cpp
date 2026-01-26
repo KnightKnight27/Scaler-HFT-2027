@@ -2,6 +2,9 @@
 // Generates market data, sends via TCP and Shared Memory
 
 #include <fmt/core.h>
+#ifdef __linux__
+#include <sched.h>
+#endif
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -114,8 +117,22 @@ std::string to_json(const MarketData& data) {
                        data.instrument, data.bid, data.ask, data.timestamp_ns);
 }
 
+// Pin thread to specific CPU core (Linux only)
+void set_cpu_affinity(int cpu_id) {
+#ifdef __linux__
+    cpu_set_t cpuset;
+    CPU_ZERO(&cpuset);
+    CPU_SET(cpu_id, &cpuset);
+    if (sched_setaffinity(0, sizeof(cpuset), &cpuset) == 0) {
+        fmt::print("[Publisher] Pinned to CPU {}\n", cpu_id);
+    }
+#endif
+}
+
 int main() {
     fmt::print("=== Market Data Publisher (Process A) ===\n");
+
+    set_cpu_affinity(0);  // Pin to CPU 0
 
     // Setup shared memory
     g_ring_buffer = setup_shared_memory();

@@ -2,11 +2,16 @@
 // Reads market data over TCP loopback socket
 
 #include <fmt/core.h>
+#ifdef __linux__
+#include <sched.h>
+#endif
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <poll.h>
 #include <cstring>
 #include <chrono>
 #include <ctime>
@@ -51,7 +56,11 @@ int connect_tcp() {
         return -1;
     }
 
-    fmt::print("[TCP Consumer] Connected to {}:{}\n", TCP_HOST, TCP_PORT);
+    // Set non-blocking mode
+    int flags = fcntl(sock_fd, F_GETFL, 0);
+    fcntl(sock_fd, F_SETFL, flags | O_NONBLOCK);
+
+    fmt::print("[TCP Consumer] Connected to {}:{} (non-blocking)\n", TCP_HOST, TCP_PORT);
     return sock_fd;
 }
 
@@ -65,8 +74,22 @@ int64_t extract_timestamp(const std::string& json) {
     return std::stoll(json.substr(pos, end - pos));
 }
 
+// Pin thread to specific CPU core (Linux only)
+void set_cpu_affinity(int cpu_id) {
+#ifdef __linux__
+    cpu_set_t cpuset;
+    CPU_ZERO(&cpuset);
+    CPU_SET(cpu_id, &cpuset);
+    if (sched_setaffinity(0, sizeof(cpuset), &cpuset) == 0) {
+        fmt::print("[TCP Consumer] Pinned to CPU {}\n", cpu_id);
+    }
+#endif
+}
+
 int main() {
     fmt::print("=== TCP Consumer (Process C) ===\n");
+
+    set_cpu_affinity(2);  // Pin to CPU 2
 
     int sock_fd = connect_tcp();
     if (sock_fd == -1) {
@@ -80,12 +103,24 @@ int main() {
     std::string partial_msg;
     int msg_count = 0;
 
+    // Setup poll for non-blocking I/O
+    struct pollfd pfd;
+    pfd.fd = sock_fd;
+    pfd.events = POLLIN;
+
     // Main consumer loop
     while (true) {
+        // Poll with 100ms timeout
+        int ret = poll(&pfd, 1, 100);
+        if (ret == 0) continue;  // Timeout, try again
+        if (ret < 0) break;      // Error
+
         ssize_t bytes_read = recv(sock_fd, buffer, sizeof(buffer) - 1, 0);
 
         if (bytes_read <= 0) {
-            fmt::print("[TCP Consumer] Connection closed by server\n");
+            if (bytes_read == 0) {
+                fmt::print("[TCP Consumer] Connection closed by server\n");
+            }
             break;
         }
 
